@@ -16,7 +16,7 @@ jobs:
           $pass = ConvertTo-SecureString "${{ secrets.RDP_PASSWORD }}" -AsPlainText -Force
           New-LocalUser -Name "${{ secrets.RDP_USER }}" -Password $pass -FullName "${{ secrets.RDP_USER }}" -PasswordNeverExpires
           Add-LocalGroupMember -Group "Administrators" -Member "${{ secrets.RDP_USER }}"
-      - name: Install and connect Tailscale (Browser Login)
+      - name: Install and connect Tailscale (Auth Key)
         shell: pwsh
         run: |
           $msi = "$env:TEMP\tailscale-setup.msi"
@@ -26,8 +26,7 @@ jobs:
           Start-Service Tailscale -ErrorAction SilentlyContinue
           $ts = "C:\Program Files\Tailscale\tailscale.exe"
 
-          Write-Host "Open the login URL printed below in your browser to authorize this runner:"
-          & $ts up --hostname "gh-win-${{ github.run_id }}" --accept-routes
+          & $ts up --authkey "${{ secrets.TAILSCALE_AUTHKEY }}" --hostname "gh-win-${{ github.run_id }}" --accept-routes
 
           for ($i = 0; $i -lt 30; $i++) {
             $ip = (& $ts ip -4 2>$null).Trim()
@@ -38,6 +37,7 @@ jobs:
             Start-Sleep -Seconds 2
           }
           & $ts status
+
 
       - name: Set up MATLAB R2024b
         uses: matlab-actions/setup-matlab@v3
