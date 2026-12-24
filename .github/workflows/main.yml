@@ -1,0 +1,66 @@
+name: H_Works
+
+on:
+  workflow_dispatch:
+
+jobs:
+  runner:
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Enable RDP and create local admin
+        shell: pwsh
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          $pass = ConvertTo-SecureString "${{ secrets.RDP_PASSWORD }}" -AsPlainText -Force
+          New-LocalUser -Name "${{ secrets.RDP_USER }}" -Password $pass -FullName "${{ secrets.RDP_USER }}" -PasswordNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "${{ secrets.RDP_USER }}"
+      - name: Install and connect Tailscale (Browser Login)
+        shell: pwsh
+        run: |
+          $msi = "$env:TEMP\tailscale-setup.msi"
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi" -OutFile $msi
+          Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait
+
+          Start-Service Tailscale -ErrorAction SilentlyContinue
+          $ts = "C:\Program Files\Tailscale\tailscale.exe"
+
+          Write-Host "Open the login URL printed below in your browser to authorize this runner:"
+          & $ts up --hostname "gh-win-${{ github.run_id }}" --accept-routes
+
+          for ($i = 0; $i -lt 30; $i++) {
+            $ip = (& $ts ip -4 2>$null).Trim()
+            if ($LASTEXITCODE -eq 0 -and $ip) {
+              Write-Host "Tailscale IPv4: $ip"
+              break
+            }
+            Start-Sleep -Seconds 2
+          }
+          & $ts status
+
+      - name: Set up MATLAB R2024b
+        uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2024b
+          products: >
+            Simulink
+            Powertrain_Blockset
+            Simscape
+            Simscape_Electrical
+            Motor_Control_Blockset
+            Reinforcement_Learning_Toolbox
+
+      - name: Hold session open
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 18000
+
+      - name: Disconnect Tailscale
+        if: always()
+        shell: pwsh
+        run: |
+          $ts = "C:\Program Files\Tailscale\tailscale.exe"
+          if (Test-Path $ts) {
+            & $ts logout
+          }
